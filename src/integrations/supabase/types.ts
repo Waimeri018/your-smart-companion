@@ -14,7 +14,81 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      trading_accounts: {
+        Row: {
+          account_number: string | null
+          balance: number | null
+          broker: string | null
+          connection_code: string
+          created_at: string
+          currency: string | null
+          daily_pl: number | null
+          drawdown_pct: number | null
+          ea_status: string | null
+          enabled: boolean
+          equity: number | null
+          floating_pl: number | null
+          id: string
+          last_message: string | null
+          last_seen: string | null
+          margin_level: number | null
+          name: string
+          open_positions: number | null
+          server: string | null
+          settings: Json
+          symbol: string | null
+          user_id: string
+        }
+        Insert: {
+          account_number?: string | null
+          balance?: number | null
+          broker?: string | null
+          connection_code?: string
+          created_at?: string
+          currency?: string | null
+          daily_pl?: number | null
+          drawdown_pct?: number | null
+          ea_status?: string | null
+          enabled?: boolean
+          equity?: number | null
+          floating_pl?: number | null
+          id?: string
+          last_message?: string | null
+          last_seen?: string | null
+          margin_level?: number | null
+          name: string
+          open_positions?: number | null
+          server?: string | null
+          settings?: Json
+          symbol?: string | null
+          user_id?: string
+        }
+        Update: {
+          account_number?: string | null
+          balance?: number | null
+          broker?: string | null
+          connection_code?: string
+          created_at?: string
+          currency?: string | null
+          daily_pl?: number | null
+          drawdown_pct?: number | null
+          ea_status?: string | null
+          enabled?: boolean
+          equity?: number | null
+          floating_pl?: number | null
+          id?: string
+          last_message?: string | null
+          last_seen?: string | null
+          margin_level?: number | null
+          name?: string
+          open_positions?: number | null
+          server?: string | null
+          settings?: Json
+          symbol?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
