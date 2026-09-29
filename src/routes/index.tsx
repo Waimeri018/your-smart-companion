@@ -107,7 +107,10 @@ function Dashboard() {
     e.preventDefault();
     if (!newName.trim()) return;
     const { error } = await supabase.from("trading_accounts").insert({ name: newName.trim().slice(0, 80) });
-    if (error) return toast.error(error.message);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
     setNewName("");
     toast.success("Account added. Copy its connection code into the robot.");
     load();
@@ -331,13 +334,19 @@ function SettingsDialog({ account, onClose, onSaved }: { account: Account; onClo
   );
 
   async function save() {
-    if (s.fixed_lot <= 0 || s.max_lot <= 0) return toast.error("Lot sizes must be above 0");
+    if (s.fixed_lot <= 0 || s.max_lot <= 0) {
+      toast.error("Lot sizes must be above 0");
+      return;
+    }
     if (!/^\d{2}:\d{2}$/.test(s.session_start) || !/^\d{2}:\d{2}$/.test(s.session_end))
       return toast.error("Session times must look like 08:00");
     setBusy(true);
     const { error } = await supabase.from("trading_accounts").update({ settings: s }).eq("id", account.id);
     setBusy(false);
-    if (error) return toast.error(error.message);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
     toast.success("Saved. The robot picks this up within seconds.");
     onSaved();
     onClose();
