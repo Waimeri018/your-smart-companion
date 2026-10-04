@@ -338,8 +338,10 @@ function SettingsDialog({ account, onClose, onSaved }: { account: Account; onClo
       toast.error("Lot sizes must be above 0");
       return;
     }
-    if (!/^\d{2}:\d{2}$/.test(s.session_start) || !/^\d{2}:\d{2}$/.test(s.session_end))
-      return toast.error("Session times must look like 08:00");
+    if (!/^\d{2}:\d{2}$/.test(s.session_start) || !/^\d{2}:\d{2}$/.test(s.session_end)) {
+      toast.error("Session times must look like 08:00");
+      return;
+    }
     setBusy(true);
     const { error } = await supabase.from("trading_accounts").update({ settings: s }).eq("id", account.id);
     setBusy(false);
