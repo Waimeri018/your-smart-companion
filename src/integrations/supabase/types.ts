@@ -14,6 +14,42 @@ export type Database = {
   }
   public: {
     Tables: {
+      audit_logs: {
+        Row: {
+          account_id: string | null
+          account_name: string | null
+          action: string
+          category: string
+          created_at: string
+          details: Json
+          id: string
+          source: string
+          user_id: string
+        }
+        Insert: {
+          account_id?: string | null
+          account_name?: string | null
+          action: string
+          category: string
+          created_at?: string
+          details?: Json
+          id?: string
+          source?: string
+          user_id: string
+        }
+        Update: {
+          account_id?: string | null
+          account_name?: string | null
+          action?: string
+          category?: string
+          created_at?: string
+          details?: Json
+          id?: string
+          source?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       trading_accounts: {
         Row: {
           account_number: string | null
