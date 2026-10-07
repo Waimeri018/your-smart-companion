@@ -8,6 +8,13 @@
       "when": 1790646608255,
       "tag": "0000_trading_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1791377664087,
+      "tag": "0001_audit_log",
+      "breakpoints": true
     }
   ]
 }
