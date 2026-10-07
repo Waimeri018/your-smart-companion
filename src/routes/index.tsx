@@ -280,6 +280,8 @@ function Dashboard() {
           </div>
         )}
 
+        <AuditLog accounts={accounts} />
+
         <HowTo />
       </div>
 
