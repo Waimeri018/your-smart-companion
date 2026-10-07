@@ -405,3 +405,82 @@ function SettingsDialog({ account, onClose, onSaved }: { account: Account; onClo
     </Dialog>
   );
 }
+
+type Log = Tables<"audit_logs">;
+const catLabel: Record<string, string> = { connection: "Connection", status: "Robot status", settings: "Settings" };
+
+function describe(l: Log) {
+  const d = (l.details ?? {}) as Record<string, any>;
+  if (l.category === "settings" && l.action === "Settings changed")
+    return Object.entries(d).map(([k, v]) => `${k.replace(/_/g, " ")}: ${JSON.stringify(v?.from)} → ${JSON.stringify(v?.to)}`).join(", ");
+  if (l.category === "status") return `${d.from ?? "—"} → ${d.to ?? "—"}${d.message ? ` (${d.message})` : ""}`;
+  if (d.account_number) return `#${d.account_number}${d.server ? " · " + d.server : ""}`;
+  if (d.from !== undefined) return `${d.from} → ${d.to}`;
+  if (d.offline_since) return `Last seen ${new Date(d.offline_since).toLocaleString()}`;
+  return "";
+}
+
+function AuditLog({ accounts }: { accounts: Account[] }) {
+  const [logs, setLogs] = useState<Log[]>([]);
+  const [cat, setCat] = useState("all");
+  const [acct, setAcct] = useState("all");
+
+  const load = useCallback(async () => {
+    let q = supabase.from("audit_logs").select("*").order("created_at", { ascending: false }).limit(200);
+    if (cat !== "all") q = q.eq("category", cat);
+    if (acct !== "all") q = q.eq("account_id", acct);
+    const { data } = await q;
+    setLogs(data ?? []);
+  }, [cat, acct]);
+
+  useEffect(() => {
+    load();
+    const ch = supabase
+      .channel("audit")
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "audit_logs" }, () => load())
+      .subscribe();
+    return () => {
+      supabase.removeChannel(ch);
+    };
+  }, [load]);
+
+  const sel = "h-9 rounded-md border bg-background px-2 text-sm";
+  return (
+    <section className="rounded-lg border bg-card">
+      <div className="flex flex-col gap-2 border-b p-4 md:flex-row md:items-center md:justify-between">
+        <h2 className="font-semibold">Activity log</h2>
+        <div className="flex gap-2">
+          <select className={sel} value={cat} onChange={(e) => setCat(e.target.value)} aria-label="Filter by type">
+            <option value="all">All events</option>
+            <option value="connection">Connections</option>
+            <option value="status">Robot status</option>
+            <option value="settings">Settings</option>
+          </select>
+          <select className={sel} value={acct} onChange={(e) => setAcct(e.target.value)} aria-label="Filter by account">
+            <option value="all">All accounts</option>
+            {accounts.map((a) => (
+              <option key={a.id} value={a.id}>{a.name}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+      {logs.length === 0 ? (
+        <p className="p-6 text-center text-sm text-muted-foreground">No activity yet.</p>
+      ) : (
+        <ul className="max-h-[28rem] divide-y overflow-y-auto text-sm">
+          {logs.map((l) => (
+            <li key={l.id} className="grid gap-1 px-4 py-2 md:grid-cols-[11rem_9rem_1fr]">
+              <span className="font-mono-num text-xs text-muted-foreground">{new Date(l.created_at).toLocaleString()}</span>
+              <span className="text-xs uppercase tracking-wide text-primary">{catLabel[l.category] ?? l.category}</span>
+              <div>
+                <span className="font-medium">{l.account_name}</span> · {l.action}
+                <span className="ml-2 text-xs text-muted-foreground">by {l.source === "robot" ? "robot" : "you"}</span>
+                {describe(l) && <div className="break-words text-xs text-muted-foreground">{describe(l)}</div>}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
