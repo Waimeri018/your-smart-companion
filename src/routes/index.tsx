@@ -410,9 +410,9 @@ type Log = Tables<"audit_logs">;
 const catLabel: Record<string, string> = { connection: "Connection", status: "Robot status", settings: "Settings" };
 
 function describe(l: Log) {
-  const d = (l.details ?? {}) as Record<string, any>;
+  const d = (l.details ?? {}) as { from?: any; to?: any; message?: string; account_number?: string; server?: string; offline_since?: string } & Record<string, any>;
   if (l.category === "settings" && l.action === "Settings changed")
-    return Object.entries(d).map(([k, v]) => `${k.replace(/_/g, " ")}: ${JSON.stringify(v?.from)} → ${JSON.stringify(v?.to)}`).join(", ");
+    return Object.entries(l.details as Record<string, { from?: unknown; to?: unknown }>).map(([k, v]) => `${k.replace(/_/g, " ")}: ${JSON.stringify(v?.from)} → ${JSON.stringify(v?.to)}`).join(", ");
   if (l.category === "status") return `${d.from ?? "—"} → ${d.to ?? "—"}${d.message ? ` (${d.message})` : ""}`;
   if (d.account_number) return `#${d.account_number}${d.server ? " · " + d.server : ""}`;
   if (d.from !== undefined) return `${d.from} → ${d.to}`;
