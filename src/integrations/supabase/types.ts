@@ -10,7 +10,7 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "14.5"
+    PostgrestVersion: "14.17"
   }
   public: {
     Tables: {
@@ -21,18 +21,19 @@ export type Database = {
           action: string
           category: string
           created_at: string
-          details: Json
+          details: NonNullable<Json>
           id: string
           source: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           account_id?: string | null
           account_name?: string | null
           action: string
           category: string
           created_at?: string
-          details?: Json
+          details?: NonNullable<Json>
           id?: string
           source?: string
           user_id: string
@@ -43,7 +44,7 @@ export type Database = {
           action?: string
           category?: string
           created_at?: string
-          details?: Json
+          details?: NonNullable<Json>
           id?: string
           source?: string
           user_id?: string
@@ -71,10 +72,11 @@ export type Database = {
           name: string
           open_positions: number | null
           server: string | null
-          settings: Json
+          settings: NonNullable<Json>
           symbol: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           account_number?: string | null
           balance?: number | null
@@ -95,7 +97,7 @@ export type Database = {
           name: string
           open_positions?: number | null
           server?: string | null
-          settings?: Json
+          settings?: NonNullable<Json>
           symbol?: string | null
           user_id?: string
         }
@@ -119,7 +121,7 @@ export type Database = {
           name?: string
           open_positions?: number | null
           server?: string | null
-          settings?: Json
+          settings?: NonNullable<Json>
           symbol?: string | null
           user_id?: string
         }
