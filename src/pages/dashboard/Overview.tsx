@@ -49,7 +49,11 @@ const Overview = () => {
           </Link>
         ))}
       </div>
+          <ActivityLog />
     </div>
+  );
+};
+</div>
   );
 };
 
