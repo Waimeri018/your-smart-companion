@@ -57,10 +57,3 @@ const Overview = () => {
   );
 };
 
-export default Overview;
-import { logActivity } from "@/hooks/useActivityLog";
-import { Button } from "@/components/ui/button";
-
-<Button variant="outline" size="sm" onClick={() => logActivity("Test entry from the dashboard", "success")}>
-  Add test entry
-</Button>
