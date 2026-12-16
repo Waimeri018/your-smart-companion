@@ -1,9 +1,9 @@
 //+------------------------------------------------------------------+
-//| TradingBotBridge.mq5                                             |
+//| TradingBotBridge.mq5  v1.10                                      |
 //| Connects this MT5 terminal to your trading bot dashboard.        |
 //+------------------------------------------------------------------+
 #property copyright "Trading Bot Bridge"
-#property version   "1.00"
+#property version   "1.10"
 
 #include <Trade/Trade.mqh>
 
@@ -16,9 +16,32 @@ input int    PollSeconds    = 2;
 input int    SlippagePoints = 20;
 input long   MagicNumber    = 20261213;
 
-CTrade   trade;
-bool     bridgeOk = false;
-datetime lastBeat = 0;
+struct BotConfig
+{
+   bool   loaded;
+   string mode;
+   string symbol;
+   double lot;
+   double entryMovePips;
+   int    windowSec;
+   double maxSpreadPips;
+   int    cooldownSec;
+   int    maxOpen;
+   double slPips;
+   double trailStartPips;
+   double trailDistPips;
+   double trailStepPips;
+   bool   oppEnabled;
+   double oppPips;
+   double dailyLossLimit;
+};
+
+CTrade    trade;
+BotConfig cfg;
+bool      bridgeOk = false;
+datetime  lastBeat = 0;
+string    lastStatus = "Starting...";
+string    lastCfgSignature = "";
 
 //--- helpers ---------------------------------------------------------
 string JsonEsc(string s)
@@ -33,9 +56,21 @@ string Auth()
    return "\"account_id\":\"" + JsonEsc(BridgeId) + "\",\"token\":\"" + JsonEsc(BridgeToken) + "\"";
 }
 
+string CfgSummary()
+{
+   if(!cfg.loaded)
+      return "\nNo bot settings yet. Save them on the dashboard under Bot controls.";
+   return "\nMode: " + cfg.mode + " | " + cfg.symbol + " | lot " + DoubleToString(cfg.lot, 2) +
+          "\nEntry: " + DoubleToString(cfg.entryMovePips, 1) + " pips in " + IntegerToString(cfg.windowSec) + "s" +
+          " | SL " + DoubleToString(cfg.slPips, 1) +
+          " | Trail " + DoubleToString(cfg.trailDistPips, 1) +
+          " | Opposite stop " + (cfg.oppEnabled ? DoubleToString(cfg.oppPips, 1) : "off");
+}
+
 void ShowStatus(string text)
 {
-   Comment("Trading Bot Bridge\n", text);
+   lastStatus = text;
+   Comment("Trading Bot Bridge\n", text, CfgSummary());
 }
 
 string Post(const string body)
@@ -59,6 +94,73 @@ string Post(const string body)
    return CharArrayToString(result, 0, WHOLE_ARRAY, CP_UTF8);
 }
 
+//--- send a line to the dashboard's Activity log ---------------------
+void BotLog(string message, string level)
+{
+   Post("{" + Auth() + ",\"action\":\"log\",\"level\":\"" + level + "\",\"message\":\"" + JsonEsc(message) + "\"}");
+}
+
+//--- download the strategy settings ----------------------------------
+void FetchConfig()
+{
+   string res = Post("{" + Auth() + ",\"action\":\"config\"}");
+   StringTrimRight(res);
+   if(res == "") return;
+
+   if(res == "NONE")
+   {
+      if(cfg.loaded) BotLog("No settings saved for this account. The bot is paused.", "warning");
+      cfg.loaded = false;
+      lastCfgSignature = "";
+      ShowStatus(lastStatus);
+      return;
+   }
+
+   string p[];
+   if(StringFind(res, "CFG|") != 0 || StringSplit(res, '|', p) != 16)
+   {
+      Print("Unexpected settings reply: ", res);
+      return;
+   }
+
+   if(res == lastCfgSignature) return;   // nothing changed
+
+   cfg.mode           = p[2];
+   cfg.symbol         = p[1];
+   cfg.lot            = StringToDouble(p[3]);
+   cfg.entryMovePips  = StringToDouble(p[4]);
+   cfg.windowSec      = (int)StringToInteger(p[5]);
+   cfg.maxSpreadPips  = StringToDouble(p[6]);
+   cfg.cooldownSec    = (int)StringToInteger(p[7]);
+   cfg.maxOpen        = (int)StringToInteger(p[8]);
+   cfg.slPips         = StringToDouble(p[9]);
+   cfg.trailStartPips = StringToDouble(p[10]);
+   cfg.trailDistPips  = StringToDouble(p[11]);
+   cfg.trailStepPips  = StringToDouble(p[12]);
+   cfg.oppEnabled     = (StringToInteger(p[13]) == 1);
+   cfg.oppPips        = StringToDouble(p[14]);
+   cfg.dailyLossLimit = StringToDouble(p[15]);
+   cfg.loaded         = true;
+   lastCfgSignature   = res;
+
+   string note = "";
+   if(cfg.lot > MaxLot)
+   {
+      cfg.lot = MaxLot;
+      note += " Lot size was lowered to this EA's MaxLot.";
+   }
+   if(!SymbolSelect(cfg.symbol + SymbolSuffix, true))
+      note += " Warning: " + cfg.symbol + SymbolSuffix + " was not found at your broker. Check the symbol or SymbolSuffix.";
+
+   BotLog("Settings loaded: mode " + cfg.mode + ", " + cfg.symbol +
+          ", lot " + DoubleToString(cfg.lot, 2) +
+          ", entry " + DoubleToString(cfg.entryMovePips, 1) + " pips in " + IntegerToString(cfg.windowSec) + "s" +
+          ", stop loss " + DoubleToString(cfg.slPips, 1) +
+          ", trailing " + DoubleToString(cfg.trailDistPips, 1) + "." + note,
+          note == "" ? "info" : "warning");
+   ShowStatus(lastStatus);
+}
+
 //--- heartbeat: tells the dashboard who we are and checks live/demo ---
 void Heartbeat()
 {
@@ -75,17 +177,26 @@ void Heartbeat()
       ",\"currency\":\"" + JsonEsc(AccountInfoString(ACCOUNT_CURRENCY)) + "\"}";
 
    string res = Post(body);
-   if(res == "") { bridgeOk = false; return; }
+   if(res == "")
+   {
+      bridgeOk = false;
+      cfg.loaded = false;
+      lastCfgSignature = "";
+      return;
+   }
 
    StringTrimRight(res);
    if(res == "OK")
    {
       bridgeOk = true;
       ShowStatus("Connected (" + mode + " account " + (string)AccountInfoInteger(ACCOUNT_LOGIN) + ")");
+      FetchConfig();
    }
    else
    {
       bridgeOk = false;
+      cfg.loaded = false;
+      lastCfgSignature = "";
       Print("Bridge says: ", res);
       ShowStatus("Blocked: " + res);
    }
@@ -168,6 +279,10 @@ int OnInit()
    }
    if(!MQLInfoInteger(MQL_TRADE_ALLOWED))
       Print("Warning: algorithmic trading is off for this EA. Turn it on in the EA's Common tab and the toolbar.");
+
+   cfg.loaded = false;
+   cfg.mode = "off";
+   lastCfgSignature = "";
 
    EventSetTimer(MathMax(1, PollSeconds));
    Heartbeat();
