@@ -1,3 +1,4 @@
+import EaQuickAccess from "@/components/EaQuickAccess";
 import { useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { Bot, History, LayoutDashboard, Link2, LogOut, Menu, Settings } from "lucide-react";
