@@ -1,9 +1,10 @@
 //+------------------------------------------------------------------+
-//| TradingBotBridge.mq5  v1.10                                      |
+//| TradingBotBridge.mq5  v1.20                                      |
 //| Connects this MT5 terminal to your trading bot dashboard.        |
+//| Step 2: entry signals (logged only, no orders placed by the bot) |
 //+------------------------------------------------------------------+
 #property copyright "Trading Bot Bridge"
-#property version   "1.10"
+#property version   "1.20"
 
 #include <Trade/Trade.mqh>
 
@@ -15,6 +16,9 @@ input string SymbolSuffix   = "";     // e.g. "m" or "." if your broker adds one
 input int    PollSeconds    = 2;
 input int    SlippagePoints = 20;
 input long   MagicNumber    = 20261213;
+
+#define BUF_CAP 8192
+#define Q_CAP   20
 
 struct BotConfig
 {
@@ -42,6 +46,26 @@ bool      bridgeOk = false;
 datetime  lastBeat = 0;
 string    lastStatus = "Starting...";
 string    lastCfgSignature = "";
+ulong     lastPollMs = 0;
+
+// price history (circular buffer)
+ulong     bufT[BUF_CAP];
+double    bufP[BUF_CAP];
+int       bufHead = 0;
+int       bufCount = 0;
+
+// signal state
+long      lastTickMsc = 0;
+ulong     lastSignalMsc = 0;
+ulong     lastSkipLogMs = 0;
+int       sigCount = 0;
+int       skipCount = 0;
+string    lastSignalText = "";
+
+// outgoing log queue (sent from the timer so price sampling never waits on the network)
+string    qMsg[Q_CAP];
+string    qLvl[Q_CAP];
+int       qCount = 0;
 
 //--- helpers ---------------------------------------------------------
 string JsonEsc(string s)
@@ -67,10 +91,16 @@ string CfgSummary()
           " | Opposite stop " + (cfg.oppEnabled ? DoubleToString(cfg.oppPips, 1) : "off");
 }
 
+string SignalSummary()
+{
+   return "\nSignals since start: " + IntegerToString(sigCount) + " | skipped: " + IntegerToString(skipCount) +
+          (lastSignalText != "" ? "\nLast signal: " + lastSignalText : "");
+}
+
 void ShowStatus(string text)
 {
    lastStatus = text;
-   Comment("Trading Bot Bridge\n", text, CfgSummary());
+   Comment("Trading Bot Bridge\n", text, CfgSummary(), SignalSummary());
 }
 
 string Post(const string body)
@@ -94,10 +124,192 @@ string Post(const string body)
    return CharArrayToString(result, 0, WHOLE_ARRAY, CP_UTF8);
 }
 
+double PipSize(const string sym)
+{
+   int    digits = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
+   double point  = SymbolInfoDouble(sym, SYMBOL_POINT);
+   return (digits == 3 || digits == 5) ? point * 10 : point;
+}
+
+bool ThrottleOk(ulong &last, ulong gapMs)
+{
+   ulong now = GetTickCount64();
+   if(last != 0 && now - last < gapMs) return false;
+   last = now;
+   return true;
+}
+
 //--- send a line to the dashboard's Activity log ---------------------
 void BotLog(string message, string level)
 {
    Post("{" + Auth() + ",\"action\":\"log\",\"level\":\"" + level + "\",\"message\":\"" + JsonEsc(message) + "\"}");
+}
+
+void QueueLog(string message, string level)
+{
+   if(qCount == Q_CAP)
+   {
+      for(int i = 1; i < Q_CAP; i++) { qMsg[i - 1] = qMsg[i]; qLvl[i - 1] = qLvl[i]; }
+      qCount--;
+   }
+   qMsg[qCount] = message;
+   qLvl[qCount] = level;
+   qCount++;
+}
+
+void FlushLogs()
+{
+   int sent = 0;
+   while(qCount > 0 && sent < 2)
+   {
+      BotLog(qMsg[0], qLvl[0]);
+      for(int i = 1; i < qCount; i++) { qMsg[i - 1] = qMsg[i]; qLvl[i - 1] = qLvl[i]; }
+      qCount--;
+      sent++;
+   }
+}
+
+//--- price history ---------------------------------------------------
+void ResetBuffer()
+{
+   bufHead = 0;
+   bufCount = 0;
+}
+
+void AddSample(ulong t, double p)
+{
+   if(bufCount < BUF_CAP)
+   {
+      int idx = (bufHead + bufCount) % BUF_CAP;
+      bufT[idx] = t;
+      bufP[idx] = p;
+      bufCount++;
+   }
+   else
+   {
+      bufT[bufHead] = t;
+      bufP[bufHead] = p;
+      bufHead = (bufHead + 1) % BUF_CAP;
+   }
+}
+
+void PruneBefore(ulong cutoff)
+{
+   while(bufCount > 0 && bufT[bufHead] < cutoff)
+   {
+      bufHead = (bufHead + 1) % BUF_CAP;
+      bufCount--;
+   }
+}
+
+int CountOpen(const string sym)
+{
+   int n = 0;
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {
+      if(PositionGetSymbol(i) != sym) continue;   // also selects the position
+      if(PositionGetInteger(POSITION_MAGIC) == MagicNumber) n++;
+   }
+   return n;
+}
+
+//--- STEP 2: entry signal --------------------------------------------
+void SampleAndDetect()
+{
+   if(!bridgeOk || !cfg.loaded || cfg.mode == "off")
+   {
+      if(bufCount > 0) ResetBuffer();
+      return;
+   }
+
+   string sym = cfg.symbol + SymbolSuffix;
+   MqlTick tick;
+   if(!SymbolInfoTick(sym, tick) || tick.bid <= 0 || tick.ask <= 0) return;
+   if(tick.time_msc == lastTickMsc) return;                    // no new price yet
+   lastTickMsc = tick.time_msc;
+   if(TimeTradeServer() - (datetime)tick.time > 15) return;    // market closed or feed stale
+
+   ulong nowMsc = (ulong)tick.time_msc;
+
+   // Cooldown: ignore prices and start fresh when it ends.
+   if(lastSignalMsc != 0 && nowMsc >= lastSignalMsc &&
+      nowMsc - lastSignalMsc < (ulong)cfg.cooldownSec * 1000)
+   {
+      ResetBuffer();
+      return;
+   }
+
+   double pip = PipSize(sym);
+   if(pip <= 0) return;
+   double mid = (tick.bid + tick.ask) / 2.0;
+   double spreadPips = (tick.ask - tick.bid) / pip;
+
+   AddSample(nowMsc, mid);
+   PruneBefore(nowMsc - (ulong)cfg.windowSec * 1000);
+
+   // Lowest and highest price inside the window (latest occurrence of each)
+   double lo = mid, hi = mid;
+   ulong  loT = nowMsc, hiT = nowMsc;
+   for(int i = 0; i < bufCount; i++)
+   {
+      int idx = (bufHead + i) % BUF_CAP;
+      if(bufP[idx] <= lo) { lo = bufP[idx]; loT = bufT[idx]; }
+      if(bufP[idx] >= hi) { hi = bufP[idx]; hiT = bufT[idx]; }
+   }
+
+   double upPips   = (mid - lo) / pip;
+   double downPips = (hi - mid) / pip;
+   bool   up   = (upPips   >= cfg.entryMovePips);
+   bool   down = (downPips >= cfg.entryMovePips);
+
+   if(!up && !down) return;   // no qualifying move
+   if(up && down)   return;   // choppy window: direction unclear, stay out
+
+   string side     = up ? "buy" : "sell";
+   double movePips = up ? upPips : downPips;
+   double secs     = (double)(nowMsc - (up ? loT : hiT)) / 1000.0;
+
+   // Filters
+   if(spreadPips > cfg.maxSpreadPips)
+   {
+      if(ThrottleOk(lastSkipLogMs, 60000))
+      {
+         skipCount++;
+         QueueLog("Skipped " + side + " signal on " + cfg.symbol + ": spread is " +
+                  DoubleToString(spreadPips, 1) + " pips, above your limit of " +
+                  DoubleToString(cfg.maxSpreadPips, 1) + ".", "info");
+      }
+      return;
+   }
+
+   int open = CountOpen(sym);
+   if(open >= cfg.maxOpen)
+   {
+      if(ThrottleOk(lastSkipLogMs, 60000))
+      {
+         skipCount++;
+         QueueLog("Skipped " + side + " signal on " + cfg.symbol + ": " + IntegerToString(open) +
+                  " trade(s) already open (limit " + IntegerToString(cfg.maxOpen) + ").", "info");
+      }
+      return;
+   }
+
+   // The signal
+   lastSignalMsc = nowMsc;
+   ResetBuffer();
+   sigCount++;
+
+   lastSignalText = TimeToString(TimeLocal(), TIME_SECONDS) + " " + side + " " + cfg.symbol +
+                    " (" + (up ? "+" : "-") + DoubleToString(movePips, 1) + " pips)";
+
+   QueueLog("SIGNAL " + side + " " + cfg.symbol + ": price " + (up ? "rose " : "fell ") +
+            DoubleToString(movePips, 1) + " pips in " + DoubleToString(secs, 1) +
+            " s (spread " + DoubleToString(spreadPips, 1) + " pips). " +
+            "No order placed: the bot does not place orders in this version.", "info");
+
+   ShowStatus(lastStatus);
+
+   // Step 3 will place the order here.
 }
 
 //--- download the strategy settings ----------------------------------
@@ -142,6 +354,11 @@ void FetchConfig()
    cfg.dailyLossLimit = StringToDouble(p[15]);
    cfg.loaded         = true;
    lastCfgSignature   = res;
+
+   // New settings: start the price history and cooldown fresh.
+   ResetBuffer();
+   lastSignalMsc = 0;
+   lastTickMsc = 0;
 
    string note = "";
    if(cfg.lot > MaxLot)
@@ -209,7 +426,7 @@ void Report(string id, string status, string ticket, string message)
         "\",\"ticket\":\"" + ticket + "\",\"message\":\"" + JsonEsc(message) + "\"}");
 }
 
-//--- place one order -------------------------------------------------
+//--- place one order (used by the dashboard's test order) ------------
 void Execute(string id, string symbol, string side, double volume, double slPips, double tpPips)
 {
    string sym = symbol + SymbolSuffix;
@@ -229,8 +446,7 @@ void Execute(string id, string symbol, string side, double volume, double slPips
    if(!SymbolInfoTick(sym, tick)) { Report(id, "rejected", "", "No price available for " + sym); return; }
 
    int    digits = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
-   double point  = SymbolInfoDouble(sym, SYMBOL_POINT);
-   double pip    = (digits == 3 || digits == 5) ? point * 10 : point;
+   double pip    = PipSize(sym);
 
    bool   isBuy = (side == "buy");
    double price = isBuy ? tick.ask : tick.bid;
@@ -283,8 +499,16 @@ int OnInit()
    cfg.loaded = false;
    cfg.mode = "off";
    lastCfgSignature = "";
+   ResetBuffer();
+   lastTickMsc = 0;
+   lastSignalMsc = 0;
+   lastPollMs = 0;
+   qCount = 0;
+   sigCount = 0;
+   skipCount = 0;
+   lastSignalText = "";
 
-   EventSetTimer(MathMax(1, PollSeconds));
+   EventSetMillisecondTimer(250);   // fast timer: samples the price 4 times a second
    Heartbeat();
    return INIT_SUCCEEDED;
 }
@@ -297,6 +521,16 @@ void OnDeinit(const int reason)
 
 void OnTimer()
 {
+   SampleAndDetect();                                    // quick, never touches the network
+
    if(TimeLocal() - lastBeat >= 10) Heartbeat();
-   if(bridgeOk) Poll();
+
+   ulong nowMs = GetTickCount64();
+   if(bridgeOk && nowMs - lastPollMs >= (ulong)MathMax(1, PollSeconds) * 1000)
+   {
+      lastPollMs = nowMs;
+      Poll();
+   }
+
+   if(bridgeOk) FlushLogs();
 }
