@@ -93,7 +93,9 @@ const DashboardLayout = () => {
             <AccountFooter />
           </div>
         </SheetContent>
-      </Sheet>
+           </Sheet>
+
+      <EaQuickAccess />
     </div>
   );
 };
