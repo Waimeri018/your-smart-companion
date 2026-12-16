@@ -8,3 +8,6 @@
 > Commits you push to the connected branch sync back to Lovable and show up in
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
+
+## Typecheck scope
+- Keep TypeScript entry files aligned with the active TanStack Start runtime; legacy `src/App.tsx` and `src/pages/**` are not app entry points.
