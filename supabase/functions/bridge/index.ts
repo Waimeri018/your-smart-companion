@@ -83,7 +83,35 @@ Deno.serve(async (req) => {
 
   // Everything below needs a healthy, verified connection.
   if (account.status !== "connected") return reply("ERR|Account is not verified. Check the heartbeat.");
+  
+  // ------------------------------------------------------------------- config
+  if (action === "config") {
+    const { data: s } = await supabase
+      .from("bot_settings")
+      .select("*")
+      .eq("account_id", account.id)
+      .maybeSingle();
+    if (!s) return reply("NONE");
 
+    // "Trade" only counts when the master switch on the account is on.
+    const mode = s.mode === "trade" && !account.trading_enabled ? "signals_only" : s.mode;
+
+    return reply(
+      [
+        "CFG", s.symbol, mode, s.lot_size, s.entry_move_pips, s.entry_window_seconds,
+        s.max_spread_pips, s.cooldown_seconds, s.max_open_trades, s.sl_pips,
+        s.trail_start_pips, s.trail_distance_pips, s.trail_step_pips,
+        s.opposite_stop_enabled ? 1 : 0, s.opposite_stop_pips, s.daily_loss_limit,
+      ].join("|"),
+    );
+  }
+
+  // ---------------------------------------------------------------------- log
+  if (action === "log") {
+    const level = ["info", "success", "warning", "error"].includes(body.level) ? body.level : "info";
+    await log(account.user_id, `Bot (${label}): ${String(body.message ?? "").slice(0, 280)}`, level);
+    return reply("OK");
+  }
   // --------------------------------------------------------------------- poll
   if (action === "poll") {
     await supabase.from("trading_accounts").update({ last_seen_at: now }).eq("id", account.id);
