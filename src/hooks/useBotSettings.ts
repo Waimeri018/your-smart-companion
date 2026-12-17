@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 
-export type BotMode = "off" | "signals_only" | "trade";
+export type BotMode = "off" | "signals_only" | "trade" | "close_all";
 
 export interface BotSettings {
   mode: BotMode;
@@ -69,8 +69,8 @@ export const STOP_FIELDS: FieldDef[] = [
 
 export const OPPOSITE_FIELD: FieldDef = {
   key: "opposite_stop_pips",
-  label: "Opposite stop distance (pips)",
-  help: "How far from the active order the opposite stop order sits.",
+    label: "Opposite stop distance (pips)",
+  help: "How far beyond the stop loss the opposite order sits. It follows the stop loss as it trails.",
   min: 0.1,
   max: 1000,
 };
