@@ -16,9 +16,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 const MODES: { value: BotMode; label: string; text: string }[] = [
-  { value: "off", label: "Off", text: "The bot does nothing." },
-  { value: "signals_only", label: "Signals only", text: "The bot watches the market and logs what it would do. It places no orders." },
-  { value: "trade", label: "Trade", text: "The bot places orders on this account." },
+  { value: "off", label: "Off", text: "No new trades. Trades already open keep their stops and trailing." },
+  { value: "signals_only", label: "Signals only", text: "The bot logs what it would do and opens no new trades. Trades already open keep their stops and trailing." },
+  { value: "trade", label: "Trade", text: "The bot opens trades on this account when it sees a signal." },
+  { value: "close_all", label: "Close all and stop", text: "Closes every trade the bot opened, cancels its pending orders, then stops. Takes up to 10 seconds to reach MT5." },
 ];
 
 const FieldInput = ({ field, value, onChange }: { field: FieldDef; value: string; onChange: (v: string) => void }) => (
