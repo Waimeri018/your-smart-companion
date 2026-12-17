@@ -112,6 +112,47 @@ Deno.serve(async (req) => {
     await log(account.user_id, `Bot (${label}): ${String(body.message ?? "").slice(0, 280)}`, level);
     return reply("OK");
   }
+    // ------------------------------------------------------------------- trades
+  if (action === "trades") {
+    const toIso = (sec: unknown) => {
+      const n = Number(sec);
+      return Number.isFinite(n) && n > 1e9 && n < 4.2e9 ? new Date(n * 1000).toISOString() : null;
+    };
+    const list = Array.isArray(body.trades) ? body.trades.slice(0, 20) : [];
+    const rows: Record<string, unknown>[] = [];
+    for (const t of list) {
+      const side = t?.side === "buy" || t?.side === "sell" ? t.side : null;
+      const closeTime = toIso(t?.close_time);
+      const profit = num(t?.profit);
+      if (!side || !closeTime || profit === null || !t?.deal || typeof t?.symbol !== "string") continue;
+      rows.push({
+        user_id: account.user_id,
+        account_id: account.id,
+        deal_ticket: String(t.deal).slice(0, 30),
+        position_id: t.pos ? String(t.pos).slice(0, 30) : null,
+        symbol: t.symbol.slice(0, 20),
+        side,
+        volume: num(t.volume),
+        open_price: num(t.open_price),
+        close_price: num(t.close_price),
+        open_time: toIso(t.open_time),
+        close_time: closeTime,
+        profit,
+        kind: ["entry", "reversal", "test"].includes(t.kind) ? t.kind : "other",
+        close_reason: ["stop", "target", "stop_out", "bot", "manual"].includes(t.reason) ? t.reason : "other",
+      });
+    }
+    if (rows.length > 0) {
+      const { error } = await supabase
+        .from("bot_trades")
+        .upsert(rows, { onConflict: "account_id,deal_ticket", ignoreDuplicates: true });
+      if (error) {
+        console.error("bot_trades:", error.message);
+        return reply("ERR|Could not save trades");
+      }
+    }
+    return reply("OK");
+  }
   // --------------------------------------------------------------------- poll
   if (action === "poll") {
     await supabase.from("trading_accounts").update({ last_seen_at: now }).eq("id", account.id);
