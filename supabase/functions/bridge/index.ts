@@ -102,6 +102,8 @@ Deno.serve(async (req) => {
         s.max_spread_pips, s.cooldown_seconds, s.max_open_trades, s.sl_pips,
         s.trail_start_pips, s.trail_distance_pips, s.trail_step_pips,
         s.opposite_stop_enabled ? 1 : 0, s.opposite_stop_pips, s.daily_loss_limit,
+        s.opposite_stop_enabled ? 1 : 0, s.opposite_stop_pips, s.daily_loss_limit,
+        s.pip_size ?? 0,
       ].join("|"),
     );
   }
